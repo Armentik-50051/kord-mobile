@@ -1,1 +1,90 @@
 
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KORD Mobile</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#090b10;color:white;
+ font-family:Arial,sans-serif;
+ min-height:100vh;display:flex;
+ align-items:center;justify-content:center;
+}
+.app{
+ width:100%;max-width:520px;min-height:100vh;
+ padding:24px 18px;display:flex;flex-direction:column;
+ justify-content:space-between;
+ background:radial-gradient(circle at top,#252b3a,#090b10 65%);
+}
+h1{text-align:center;letter-spacing:7px;font-size:34px}
+.sub{text-align:center;color:#8993a8;font-size:12px;letter-spacing:3px}
+.screen{
+ border:1px solid #343c4d;border-radius:16px;
+ min-height:210px;display:flex;align-items:center;
+ justify-content:center;text-align:center;
+ color:#8993a8;background:#111722;padding:20px;
+}
+button{
+ background:#a92d36;color:white;border:0;
+ padding:15px;border-radius:10px;font-size:16px;
+ font-weight:bold;width:100%;
+}
+.controls{display:flex;justify-content:space-between;gap:35px;margin:25px 0}
+.stick{
+ width:115px;height:115px;border:2px solid #596579;
+ border-radius:50%;display:flex;align-items:center;
+ justify-content:center;color:#8993a8;
+ background:#171e2b;touch-action:none;
+}
+.dot{width:38px;height:38px;border-radius:50%;background:#a92d36}
+small{color:#7d8798;text-align:center}
+</style>
+</head>
+<body>
+<div class="app">
+ <div>
+  <h1>KORD</h1>
+  <div class="sub">MOBILE CONTROLLER</div>
+ </div>
+ <div class="screen" id="status">
+  KORD MOBILE<br>Контроллер готов к настройке
+ </div>
+ <button onclick="start()">ВКЛЮЧИТЬ УПРАВЛЕНИЕ</button>
+ <div class="controls">
+  <div class="stick" id="left"><div class="dot"></div></div>
+  <div class="stick" id="right"><div class="dot"></div></div>
+ </div>
+ <small>Левый стик — движение · Правый — обзор</small>
+</div>
+<script>
+function start(){
+ document.getElementById('status').innerHTML=
+ 'ИНТЕРФЕЙС АКТИВЕН<br>Стики готовы к тестированию';
+}
+['left','right'].forEach(id=>{
+ const el=document.getElementById(id);
+ const dot=el.firstElementChild;
+ let active=false;
+ function move(e){
+  if(!active)return;
+  const r=el.getBoundingClientRect();
+  const x=e.clientX-r.left-r.width/2;
+  const y=e.clientY-r.top-r.height/2;
+  const max=35, len=Math.hypot(x,y);
+  const k=Math.min(1,max/(len||1));
+  dot.style.transform=`translate(${x*k}px,${y*k}px)`;
+ }
+ el.addEventListener('pointerdown',e=>{
+  active=true;el.setPointerCapture(e.pointerId);move(e);
+ });
+ el.addEventListener('pointermove',move);
+ function stop(){active=false;dot.style.transform='translate(0,0)'}
+ el.addEventListener('pointerup',stop);
+ el.addEventListener('pointercancel',stop);
+});
+</script>
+</body>
+</html>
