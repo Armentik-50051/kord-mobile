@@ -3,462 +3,262 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Hand VR - Forest Tag</title>
-
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hand VR - Test 1</title>
 <style>
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    overflow: hidden;
-    background: #101b16;
-    font-family: Arial, sans-serif;
-  }
-  #camera {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transform: scaleX(-1);
-    z-index: 0;
-  }
-  #game {
-    position: fixed;
-    inset: 0;
-    z-index: 1;
-  }
-  #panel {
-    position: fixed;
-    z-index: 3;
-    top: 10px;
-    left: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-    max-width: 220px;
-  }
-  button {
-    padding: 11px;
-    border: 0;
-    border-radius: 9px;
-    background: #247d49;
-    color: white;
-    font-weight: bold;
-    font-size: 14px;
-  }
-  #status {
-    color: white;
-    background: #0009;
-    padding: 8px;
-    border-radius: 8px;
-    font-size: 12px;
-  }
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;font-family:Arial;background:#18251c}
+#game{position:fixed;inset:0}
+#video{display:none}
+#ui{position:fixed;top:12px;left:12px;z-index:5;display:flex;gap:8px;flex-wrap:wrap}
+button{background:#25864c;color:white;border:0;border-radius:10px;padding:12px;font-weight:bold}
+#status{position:fixed;bottom:12px;left:12px;z-index:5;background:#000a;color:white;padding:10px;border-radius:8px}
 </style>
 </head>
-
 <body>
-<video id="camera" autoplay playsinline muted></video>
+<video id="video" autoplay muted playsinline></video>
 <div id="game"></div>
-
-<div id="panel">
-  <button id="cameraBtn">Включить камеру</button>
-  <button id="skeletonBtn">Скелет: ВЫКЛ</button>
-  <button id="surfaceBtn">Поверхность: СТОЛ</button>
-  <div id="status">Загрузка...</div>
+<div id="ui">
+<button id="start">Включить камеру</button>
+<button id="skeleton">Скелет: ВЫКЛ</button>
 </div>
+<div id="status">Готов к запуску</div>
 
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
-
 <script type="module">
 import * as THREE from
-'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 
-const video = document.getElementById('camera');
-const statusBox = document.getElementById('status');
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9bc9df);
 
-let skeletonEnabled = false;
-let floorMode = false;
-let handsReady = false;
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,200);
+camera.position.set(0,2,8);
+camera.lookAt(0,2,0);
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x8cc9d9);
-scene.fog = new THREE.Fog(0x8cc9d9, 25, 65);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+document.getElementById("game").appendChild(renderer.domElement);
 
-const camera = new THREE.PerspectiveCamera(
-  65, window.innerWidth / window.innerHeight, 0.1, 150
+scene.add(new THREE.HemisphereLight(0xffffff,0x52634d,2));
+const light=new THREE.DirectionalLight(0xffffff,2);
+light.position.set(10,20,10);
+scene.add(light);
+
+// Большая пустая площадь
+const floor=new THREE.Mesh(
+ new THREE.PlaneGeometry(100,100),
+ new THREE.MeshStandardMaterial({color:0x648d55})
 );
-camera.position.set(0, 5, 12);
-camera.lookAt(0, 2, 0);
+floor.rotation.x=-Math.PI/2;
+floor.position.y=0;
+scene.add(floor);
 
-const renderer = new THREE.WebGLRenderer({
-  alpha: true,
-  antialias: true
-});
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
-document.getElementById('game').appendChild(renderer.domElement);
+// Линии по краям площади
+const grid=new THREE.GridHelper(100,40,0x446b42,0x78946a);
+grid.position.y=.015;
+scene.add(grid);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x344b35, 2));
+// Игрок
+const player=new THREE.Group();
+scene.add(player);
+player.position.set(0,0,0);
+camera.position.set(0,2,0);
+player.add(camera);
 
-const sun = new THREE.DirectionalLight(0xffffff, 2);
-sun.position.set(8, 15, 8);
-sun.castShadow = true;
-scene.add(sun);
+// Материалы рук
+const skin=new THREE.MeshStandardMaterial({color:0xb98260});
+const jointMat=new THREE.MeshStandardMaterial({color:0xd49a77});
+const boneMat=new THREE.MeshStandardMaterial({color:0x9b684e});
 
-// ---------- МАТЕРИАЛЫ ----------
-const green = new THREE.MeshStandardMaterial({color: 0x31894b});
-const darkGreen = new THREE.MeshStandardMaterial({color: 0x174b30});
-const brown = new THREE.MeshStandardMaterial({color: 0x79502c});
-const rockMat = new THREE.MeshStandardMaterial({color: 0x777f82});
-const woodMat = new THREE.MeshStandardMaterial({color: 0x8a6038});
-
-// ---------- ПОЛ ----------
-const ground = new THREE.Mesh(
-  new THREE.BoxGeometry(60, 1, 60),
-  new THREE.MeshStandardMaterial({color: 0x43834a})
-);
-ground.position.y = -0.6;
-ground.receiveShadow = true;
-scene.add(ground);
-
-// Центральная площадка
-const center = new THREE.Mesh(
-  new THREE.CylinderGeometry(5, 5, 0.5, 32),
-  new THREE.MeshStandardMaterial({color: 0x6b9d54})
-);
-center.position.set(0, 0, 0);
-scene.add(center);
-
-// ---------- ПЛАТФОРМЫ ----------
-function platform(x, y, z, sx, sy, sz, color=0x806044) {
-  const p = new THREE.Mesh(
-    new THREE.BoxGeometry(sx, sy, sz),
-    new THREE.MeshStandardMaterial({color})
-  );
-  p.position.set(x, y, z);
-  p.castShadow = true;
-  p.receiveShadow = true;
-  scene.add(p);
-  return p;
+function capsuleBetween(a,b,r,material,parent){
+ const direction=new THREE.Vector3().subVectors(b,a);
+ const length=direction.length();
+ const mesh=new THREE.Mesh(
+  new THREE.CapsuleGeometry(r,Math.max(.001,length-2*r),5,8),
+  material
+ );
+ mesh.position.copy(a).add(b).multiplyScalar(.5);
+ mesh.quaternion.setFromUnitVectors(
+  new THREE.Vector3(0,1,0),direction.normalize()
+ );
+ parent.add(mesh);
+ return mesh;
 }
 
-platform(-7, 2, -4, 5, 0.5, 4);
-platform(7, 3, -5, 5, 0.5, 4);
-platform(-8, 4, 5, 4, 0.5, 4);
-platform(8, 5, 5, 4, 0.5, 4);
-platform(0, 6, -11, 7, 0.5, 4);
-platform(0, 2, 9, 6, 0.5, 4);
-
-// ---------- ДЕРЕВЬЯ ----------
-function tree(x, z, scale=1) {
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.35*scale, 0.5*scale, 4*scale, 8),
-    brown
-  );
-  trunk.position.set(x, 2*scale, z);
-  trunk.castShadow = true;
-  scene.add(trunk);
-
-  const leaves = new THREE.Mesh(
-    new THREE.ConeGeometry(2*scale, 5*scale, 8),
-    green
-  );
-  leaves.position.set(x, 5*scale, z);
-  leaves.castShadow = true;
-  scene.add(leaves);
-
-  const top = new THREE.Mesh(
-    new THREE.SphereGeometry(1.4*scale, 8, 8),
-    darkGreen
-  );
-  top.position.set(x, 6.2*scale, z);
-  scene.add(top);
-}
-
-tree(-13, -10, 1.3);
-tree(13, -12, 1.4);
-tree(-15, 8, 1.2);
-tree(14, 12, 1.4);
-tree(-4, -17, 1.5);
-tree(5, -18, 1.3);
-tree(-17, -2, 1);
-tree(17, 1, 1);
-
-// ---------- СКАЛЫ ----------
-function rock(x, y, z, scale) {
-  const r = new THREE.Mesh(
-    new THREE.DodecahedronGeometry(scale, 1),
-    rockMat
-  );
-  r.position.set(x, y, z);
-  r.rotation.set(Math.random(), Math.random(), Math.random());
-  r.castShadow = true;
-  scene.add(r);
-}
-
-rock(-11, 1, -2, 2);
-rock(11, 1, 3, 2.2);
-rock(-5, 1, 12, 1.8);
-rock(5, 1, -13, 2);
-
-// ---------- КУБИКИ ----------
-const cubes = [];
-const cubeGeometry = new THREE.BoxGeometry(0.7, 0.7, 0.7);
-
-function createCube(x, y, z, color) {
-  const cube = new THREE.Mesh(
-    cubeGeometry,
-    new THREE.MeshStandardMaterial({color})
-  );
-  cube.position.set(x, y, z);
-  cube.castShadow = true;
-  scene.add(cube);
-
-  cubes.push({
-    mesh: cube,
-    velocity: new THREE.Vector3(),
-    held: false
-  });
-}
-
-createCube(-1, 3, 1, 0xff5555);
-createCube(1, 4, 1, 0x55aaff);
-createCube(0, 5, -1, 0xffdd44);
-
-// ---------- СКЕЛЕТ РУК ----------
-const connections = [
-  [0,1],[1,2],[2,3],[3,4],
-  [0,5],[5,6],[6,7],[7,8],
-  [5,9],[9,10],[10,11],[11,12],
-  [9,13],[13,14],[14,15],[15,16],
-  [13,17],[17,18],[18,19],[19,20],
-  [0,17]
+// Индексы костей MediaPipe
+const fingers=[
+ [0,1,2,3,4],
+ [0,5,6,7,8],
+ [0,9,10,11,12],
+ [0,13,14,15,16],
+ [0,17,18,19,20]
 ];
 
-const handGroups = [];
+const hands=[];
+function makeHand(){
+ const group=new THREE.Group();
+ const palm=new THREE.Mesh(
+  new THREE.SphereGeometry(1,16,12),
+  skin
+ );
+ palm.scale.set(.105,.045,.14);
+ group.add(palm);
 
-function createHandSkeleton(color) {
-  const group = new THREE.Group();
-
-  const pointMat = new THREE.MeshBasicMaterial({color});
-  const lineMat = new THREE.LineBasicMaterial({color});
-
-  const points = [];
-  for (let i = 0; i < 21; i++) {
-    const dot = new THREE.Mesh(
-      new THREE.SphereGeometry(0.055, 8, 8),
-      pointMat
-    );
-    group.add(dot);
-    points.push(dot);
-  }
-
-  const lines = [];
-  for (const [a,b] of connections) {
-    const geometry = new THREE.BufferGeometry();
-    const positions = new Float32Array(6);
-    geometry.setAttribute(
-      'position',
-      new THREE.BufferAttribute(positions, 3)
-    );
-    const line = new THREE.Line(geometry, lineMat);
-    group.add(line);
-    lines.push({line, a, b});
-  }
-
-  group.visible = false;
-  scene.add(group);
-  handGroups.push({group, points, lines});
-}
-
-createHandSkeleton(0x00ff99);
-createHandSkeleton(0xffbb33);
-
-function updateHandSkeleton(landmarks, handIndex) {
-  const hand = handGroups[handIndex];
-  if (!hand) return;
-
-  hand.group.visible = skeletonEnabled;
-
-  for (let i = 0; i < 21; i++) {
-    const p = landmarks[i];
-    hand.points[i].position.set(
-      (0.5 - p.x) * 9,
-      (0.5 - p.y) * 6 + 2,
-      -p.z * 4
-    );
-  }
-
-  for (const item of hand.lines) {
-    const a = hand.points[item.a].position;
-    const b = hand.points[item.b].position;
-
-    const arr = item.line.geometry.attributes.position.array;
-    arr[0] = a.x; arr[1] = a.y; arr[2] = a.z;
-    arr[3] = b.x; arr[4] = b.y; arr[5] = b.z;
-    item.line.geometry.attributes.position.needsUpdate = true;
-  }
-}
-
-// ---------- ЗАХВАТ КУБИКОВ ----------
-function handPosition(lm) {
-  return new THREE.Vector3(
-    (0.5 - lm[8].x) * 9,
-    (0.5 - lm[8].y) * 6 + 2,
-    -lm[8].z * 4
+ const joints=[];
+ const bones=[];
+ for(let i=0;i<21;i++){
+  const dot=new THREE.Mesh(
+   new THREE.SphereGeometry(.035,10,8),jointMat
   );
+  group.add(dot);
+  joints.push(dot);
+ }
+ for(const chain of fingers){
+  for(let i=1;i<chain.length;i++){
+   const bone=new THREE.Mesh(
+    new THREE.CylinderGeometry(.022,.027,1,8),
+    boneMat
+   );
+   group.add(bone);
+   bones.push({mesh:bone,a:chain[i-1],b:chain[i]});
+  }
+ }
+ const wristBones=[];
+ for(const [a,b] of [[0,5],[5,9],[9,13],[13,17],[17,0]]){
+  const bone=new THREE.Mesh(
+   new THREE.CylinderGeometry(.025,.025,1,8),
+   boneMat
+  );
+  group.add(bone);
+  wristBones.push({mesh:bone,a,b});
+ }
+ scene.add(group);
+ hands.push({group,palm,joints,bones,wristBones});
+}
+makeHand();
+makeHand();
+
+function updateBone(mesh,a,b){
+ const delta=new THREE.Vector3().subVectors(b,a);
+ mesh.position.copy(a).add(b).multiplyScalar(.5);
+ mesh.quaternion.setFromUnitVectors(
+  new THREE.Vector3(0,1,0),delta.clone().normalize()
+ );
+ mesh.scale.y=delta.length();
 }
 
-function isPinching(lm) {
-  const dx = lm[4].x - lm[8].x;
-  const dy = lm[4].y - lm[8].y;
-  return Math.sqrt(dx*dx + dy*dy) < 0.055;
-}
+let skeletonVisible=false;
+let tracking=true;
+let lastResults=null;
+const video=document.getElementById("video");
+const status=document.getElementById("status");
 
-function processHands(results) {
-  handsReady = true;
+function updateHands(results){
+ lastResults=results;
+ const list=results.multiHandLandmarks||[];
 
-  for (let i = 0; i < 2; i++) {
-    const landmarks = results.multiHandLandmarks?.[i];
+ for(let h=0;h<2;h++){
+  const data=hands[h];
+  const lm=list[h];
+  data.group.visible=!!lm;
+  if(!lm)continue;
 
-    if (landmarks) {
-      updateHandSkeleton(landmarks, i);
-    } else {
-      handGroups[i].group.visible = false;
-    }
+  const points=lm.map(p=>new THREE.Vector3(
+   (p.x-.5)*1.5,
+   2+(0.5-p.y)*1.5,
+   -1-p.z*.5
+  ));
+
+  // Положение ладони
+  data.group.position.copy(points[0]);
+  data.group.position.z=-1.15;
+
+  // Положение всех суставов
+  for(let i=0;i<21;i++){
+   data.joints[i].position.copy(points[i]);
   }
 
-  for (const cube of cubes) cube.held = false;
+  // Ладонь ориентируется по запястью и основанию пальцев
+  const across=points[5].clone().sub(points[17]).normalize();
+  const forward=points[9].clone().sub(points[0]).normalize();
+  const normal=new THREE.Vector3().crossVectors(across,forward).normalize();
+  const matrix=new THREE.Matrix4().makeBasis(across,normal,forward);
+  data.palm.position.copy(points[0]).lerp(points[9],.35);
+  data.palm.quaternion.setFromRotationMatrix(matrix);
 
-  if (results.multiHandLandmarks) {
-    for (const lm of results.multiHandLandmarks) {
-      if (!isPinching(lm)) continue;
-
-      const pos = handPosition(lm);
-      let nearest = null;
-      let nearestDistance = 1.2;
-
-      for (const cube of cubes) {
-        const d = cube.mesh.position.distanceTo(pos);
-        if (d < nearestDistance) {
-          nearestDistance = d;
-          nearest = cube;
-        }
-      }
-
-      if (nearest) {
-        nearest.held = true;
-        nearest.mesh.position.lerp(pos, 0.45);
-        nearest.velocity.set(0,0,0);
-      }
-    }
+  for(const b of data.bones){
+   updateBone(b.mesh,points[b.a],points[b.b]);
+  }
+  for(const b of data.wristBones){
+   updateBone(b.mesh,points[b.a],points[b.b]);
   }
 
-  statusBox.textContent =
-    'Руки: ' + (results.multiHandLandmarks?.length || 0) +
-    ' | Скелет: ' + (skeletonEnabled ? 'ВКЛ' : 'ВЫКЛ');
+  // Скрываем линии суставов, если нужен только объёмный вид
+  data.joints.forEach(j=>j.visible=skeletonVisible);
+  data.bones.forEach(b=>b.mesh.visible=true);
+  data.wristBones.forEach(b=>b.mesh.visible=true);
+ }
+
+ status.textContent="Найдено рук: "+list.length;
 }
 
-// ---------- MEDIAPIPE ----------
-const hands = new Hands({
-  locateFile: file =>
-    `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-});
+let handsModel=null;
+let busy=false;
 
-hands.setOptions({
-  maxNumHands: 2,
-  modelComplexity: 1,
-  minDetectionConfidence: 0.65,
-  minTrackingConfidence: 0.6
-});
+async function startCamera(){
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({
+   video:{facingMode:{ideal:"environment"}},
+   audio:false
+  });
+  video.srcObject=stream;
+  await video.play();
 
-hands.onResults(processHands);
+  handsModel=new Hands({
+   locateFile:file=>"https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+file
+  });
+  handsModel.setOptions({
+   maxNumHands:2,
+   modelComplexity:1,
+   minDetectionConfidence:.65,
+   minTrackingConfidence:.6
+  });
+  handsModel.onResults(updateHands);
 
-// ---------- КАМЕРА ----------
-let cameraStream = null;
-
-async function startCamera() {
-  try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: {ideal: 'environment'},
-        width: {ideal: 1280},
-        height: {ideal: 720}
-      },
-      audio: false
-    });
-
-    video.srcObject = cameraStream;
-    await video.play();
-
-    async function track() {
-      if (video.readyState >= 2) {
-        await hands.send({image: video});
-      }
-      requestAnimationFrame(track);
-    }
-    track();
-
-    statusBox.textContent = 'Камера работает. Покажи руки!';
-  } catch (e) {
-    statusBox.textContent = 'Ошибка камеры: ' + e.message;
+  async function loop(){
+   if(video.readyState>=2&&!busy){
+    busy=true;
+    try{await handsModel.send({image:video})}catch(e){}
+    busy=false;
+   }
+   requestAnimationFrame(loop);
   }
+  loop();
+  status.textContent="Камера включена. Покажи ладони!";
+ }catch(e){
+  status.textContent="Ошибка камеры: "+e.message;
+ }
 }
 
-document.getElementById('cameraBtn').onclick = startCamera;
-
-document.getElementById('skeletonBtn').onclick = () => {
-  skeletonEnabled = !skeletonEnabled;
-  document.getElementById('skeletonBtn').textContent =
-    'Скелет: ' + (skeletonEnabled ? 'ВКЛ' : 'ВЫКЛ');
-
-  handGroups.forEach(h => h.group.visible = skeletonEnabled);
+document.getElementById("start").onclick=startCamera;
+document.getElementById("skeleton").onclick=()=>{
+ skeletonVisible=!skeletonVisible;
+ document.getElementById("skeleton").textContent=
+  "Скелет: "+(skeletonVisible?"ВКЛ":"ВЫКЛ");
 };
 
-document.getElementById('surfaceBtn').onclick = () => {
-  floorMode = !floorMode;
-  ground.position.y = floorMode ? -0.6 : -0.6;
-  center.position.y = floorMode ? 0 : 0;
-  document.getElementById('surfaceBtn').textContent =
-    floorMode ? 'Поверхность: ПОЛ' : 'Поверхность: СТОЛ';
-};
-
-// ---------- ФИЗИКА ----------
-const clock = new THREE.Clock();
-
-function animate() {
-  requestAnimationFrame(animate);
-
-  const dt = Math.min(clock.getDelta(), 0.04);
-
-  for (const cube of cubes) {
-    if (cube.held) continue;
-
-    cube.velocity.y -= 9.8 * dt;
-    cube.mesh.position.addScaledVector(cube.velocity, dt);
-
-    if (cube.mesh.position.y < 0.55) {
-      cube.mesh.position.y = 0.55;
-      cube.velocity.y *= -0.45;
-      cube.velocity.x *= 0.85;
-      cube.velocity.z *= 0.85;
-    }
-
-    cube.mesh.rotation.x += cube.velocity.z * dt;
-    cube.mesh.rotation.z -= cube.velocity.x * dt;
-  }
-
-  renderer.render(scene, camera);
+function animate(){
+ requestAnimationFrame(animate);
+ renderer.render(scene,camera);
 }
 animate();
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+addEventListener("resize",()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
 });
 </script>
 </body>
