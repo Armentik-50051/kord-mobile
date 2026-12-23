@@ -3,88 +3,198 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>KORD Mobile</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hand VR</title>
 <style>
-*{box-sizing:border-box}
-body{
- margin:0;background:#090b10;color:white;
- font-family:Arial,sans-serif;
- min-height:100vh;display:flex;
- align-items:center;justify-content:center;
-}
-.app{
- width:100%;max-width:520px;min-height:100vh;
- padding:24px 18px;display:flex;flex-direction:column;
- justify-content:space-between;
- background:radial-gradient(circle at top,#252b3a,#090b10 65%);
-}
-h1{text-align:center;letter-spacing:7px;font-size:34px}
-.sub{text-align:center;color:#8993a8;font-size:12px;letter-spacing:3px}
-.screen{
- border:1px solid #343c4d;border-radius:16px;
- min-height:210px;display:flex;align-items:center;
- justify-content:center;text-align:center;
- color:#8993a8;background:#111722;padding:20px;
-}
-button{
- background:#a92d36;color:white;border:0;
- padding:15px;border-radius:10px;font-size:16px;
- font-weight:bold;width:100%;
-}
-.controls{display:flex;justify-content:space-between;gap:35px;margin:25px 0}
-.stick{
- width:115px;height:115px;border:2px solid #596579;
- border-radius:50%;display:flex;align-items:center;
- justify-content:center;color:#8993a8;
- background:#171e2b;touch-action:none;
-}
-.dot{width:38px;height:38px;border-radius:50%;background:#a92d36}
-small{color:#7d8798;text-align:center}
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: #080b16;
+    font-family: Arial;
+    color: white;
+  }
+
+  video {
+    display: none;
+  }
+
+  canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  #status {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    z-index: 2;
+    background: #171d30;
+    padding: 14px 20px;
+    border-radius: 12px;
+  }
 </style>
 </head>
 <body>
-<div class="app">
- <div>
-  <h1>KORD</h1>
-  <div class="sub">MOBILE CONTROLLER</div>
- </div>
- <div class="screen" id="status">
-  KORD MOBILE<br>Контроллер готов к настройке
- </div>
- <button onclick="start()">ВКЛЮЧИТЬ УПРАВЛЕНИЕ</button>
- <div class="controls">
-  <div class="stick" id="left"><div class="dot"></div></div>
-  <div class="stick" id="right"><div class="dot"></div></div>
- </div>
- <small>Левый стик — движение · Правый — обзор</small>
-</div>
+
+<div id="status">⌛ Загружаем камеру...</div>
+<video id="video" autoplay playsinline></video>
+<canvas id="screen"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
 <script>
-function start(){
- document.getElementById('status').innerHTML=
- 'ИНТЕРФЕЙС АКТИВЕН<br>Стики готовы к тестированию';
+const video = document.getElementById("video");
+const canvas = document.getElementById("screen");
+const ctx = canvas.getContext("2d");
+const status = document.getElementById("status");
+
+let cubes = [
+  {x: 200, y: 250, size: 65, color: "#00e5ff"},
+  {x: 450, y: 350, size: 65, color: "#a855f7"},
+  {x: 700, y: 220, size: 65, color: "#ffb020"}
+];
+
+let hand = null;
+let grabbed = null;
+
+function resize() {
+  canvas.width = innerWidth;
+  canvas.height = innerHeight;
 }
-['left','right'].forEach(id=>{
- const el=document.getElementById(id);
- const dot=el.firstElementChild;
- let active=false;
- function move(e){
-  if(!active)return;
-  const r=el.getBoundingClientRect();
-  const x=e.clientX-r.left-r.width/2;
-  const y=e.clientY-r.top-r.height/2;
-  const max=35, len=Math.hypot(x,y);
-  const k=Math.min(1,max/(len||1));
-  dot.style.transform=`translate(${x*k}px,${y*k}px)`;
- }
- el.addEventListener('pointerdown',e=>{
-  active=true;el.setPointerCapture(e.pointerId);move(e);
- });
- el.addEventListener('pointermove',move);
- function stop(){active=false;dot.style.transform='translate(0,0)'}
- el.addEventListener('pointerup',stop);
- el.addEventListener('pointercancel',stop);
+resize();
+window.addEventListener("resize", resize);
+
+function drawCube(c) {
+  const s = c.size;
+  const d = s * 0.35;
+
+  ctx.fillStyle = c.color;
+  ctx.strokeStyle = "white";
+  ctx.lineWidth = 2;
+
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y);
+  ctx.lineTo(c.x+d, c.y-d);
+  ctx.lineTo(c.x+s+d, c.y-d);
+  ctx.lineTo(c.x+s, c.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = c.color;
+  ctx.fillRect(c.x, c.y, s, s);
+  ctx.strokeRect(c.x, c.y, s, s);
+
+  ctx.beginPath();
+  ctx.moveTo(c.x+s, c.y);
+  ctx.lineTo(c.x+s+d, c.y-d);
+  ctx.lineTo(c.x+s+d, c.y+s-d);
+  ctx.lineTo(c.x+s, c.y+s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Фон
+  ctx.fillStyle = "#080b16";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  cubes.forEach(drawCube);
+
+  if (hand) {
+    ctx.beginPath();
+    ctx.arc(hand.x, hand.y, 12, 0, Math.PI*2);
+    ctx.fillStyle = "#00ffae";
+    ctx.fill();
+
+    ctx.strokeStyle = "#00ffae";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(hand.x, hand.y, 25, 0, Math.PI*2);
+    ctx.stroke();
+  }
+
+  requestAnimationFrame(draw);
+}
+draw();
+
+const hands = new Hands({
+  locateFile: file =>
+    `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
 });
+
+hands.setOptions({
+  maxNumHands: 1,
+  modelComplexity: 1,
+  minDetectionConfidence: 0.65,
+  minTrackingConfidence: 0.65
+});
+
+hands.onResults(results => {
+  if (!results.multiHandLandmarks?.length) {
+    hand = null;
+    grabbed = null;
+    status.textContent = "✋ Покажи руку камере";
+    return;
+  }
+
+  const p = results.multiHandLandmarks[0];
+
+  const x = (1-p[8].x) * canvas.width;
+  const y = p[8].y * canvas.height;
+
+  const thumbX = (1-p[4].x) * canvas.width;
+  const thumbY = p[4].y * canvas.height;
+
+  const pinch = Math.hypot(x-thumbX, y-thumbY) < 45;
+
+  hand = {x, y};
+
+  if (pinch) {
+    if (!grabbed) {
+      grabbed = cubes.find(c =>
+        x >= c.x-15 && x <= c.x+c.size+15 &&
+        y >= c.y-15 && y <= c.y+c.size+15
+      );
+    }
+
+    if (grabbed) {
+      grabbed.x = x-grabbed.size/2;
+      grabbed.y = y-grabbed.size/2;
+    }
+  } else {
+    grabbed = null;
+  }
+
+  status.textContent = grabbed
+    ? "🤏 Кубик захвачен!"
+    : "✋ Рука обнаружена";
+});
+
+async function start() {
+  try {
+    const camera = new Camera(video, {
+      onFrame: async () => {
+        await hands.send({image: video});
+      },
+      width: 640,
+      height: 480
+    });
+
+    await camera.start();
+    status.textContent = "✋ Покажи руку камере!";
+  } catch (e) {
+    status.textContent = "Не удалось включить камеру";
+  }
+}
+
+start();
 </script>
 </body>
 </html>
