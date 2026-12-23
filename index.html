@@ -3,419 +3,302 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>HAND VR - 3D Reality</title>
-
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Hand VR — Android</title>
 <style>
-* { box-sizing:border-box; }
-
-body {
-  margin:0;
-  overflow:hidden;
-  background:#080b13;
-  font-family:Arial,sans-serif;
-  color:white;
-}
-
-#video {
-  position:fixed;
-  inset:0;
-  width:100%;
-  height:100%;
-  object-fit:cover;
-  transform:scaleX(-1);
-}
-
-#three {
-  position:fixed;
-  inset:0;
-  z-index:2;
-}
-
-#panel {
-  position:fixed;
-  z-index:5;
-  top:15px;
-  left:15px;
-  padding:16px;
-  background:rgba(10,15,30,.85);
-  border:1px solid #35415c;
-  border-radius:16px;
-  backdrop-filter:blur(12px);
-  max-width:calc(100% - 30px);
-}
-
-h2 {
-  margin:0 0 8px;
-  font-size:19px;
-}
-
-p {
-  font-size:13px;
-  color:#bdc9dc;
-  margin:6px 0;
-}
-
-button {
-  border:0;
-  background:#287cff;
-  color:white;
-  font-weight:bold;
-  border-radius:10px;
-  padding:12px 18px;
-  margin-top:10px;
-  cursor:pointer;
-}
-
-#status {
-  color:#55ffc4;
-  margin-top:10px;
-  font-size:13px;
-}
-
-#cursor {
-  position:fixed;
-  z-index:4;
-  width:24px;
-  height:24px;
-  border:3px solid #00ffae;
-  border-radius:50%;
-  pointer-events:none;
-  display:none;
-  transform:translate(-50%,-50%);
-}
-
-#help {
-  position:fixed;
-  z-index:5;
-  bottom:15px;
-  left:50%;
-  transform:translateX(-50%);
-  background:rgba(10,15,30,.8);
-  padding:12px 18px;
-  border-radius:12px;
-  font-size:12px;
-  text-align:center;
-  width:max-content;
-  max-width:90%;
-}
+*{box-sizing:border-box}
+body{margin:0;background:#101522;color:white;font-family:Arial;overflow:hidden}
+#video{position:fixed;width:100%;height:100%;object-fit:cover;z-index:0}
+#scene{position:fixed;inset:0;width:100%;height:100%;z-index:1}
+#panel{position:fixed;z-index:3;top:12px;left:12px;right:12px;
+background:#101522dd;padding:13px;border-radius:15px}
+h2{font-size:19px;margin:0 0 8px}
+button{border:0;border-radius:10px;padding:11px 13px;margin:3px;
+background:#3478f6;color:white;font-weight:bold}
+button:active{transform:scale(.96)}
+#info{font-size:13px;line-height:1.5;margin-top:7px}
+#bottom{position:fixed;z-index:3;bottom:12px;left:12px;right:12px;
+text-align:center;background:#101522cc;padding:10px;border-radius:12px;font-size:13px}
 </style>
 </head>
-
 <body>
-
-<video id="video" autoplay muted playsinline></video>
-<div id="three"></div>
-<div id="cursor"></div>
+<video id="video" autoplay playsinline muted></video>
+<div id="scene"></div>
 
 <div id="panel">
-  <h2>✋ HAND VR 3D</h2>
-  <p>Настоящие 3D-объекты и управление рукой</p>
-  <button id="start">ВКЛЮЧИТЬ КАМЕРУ</button>
-  <div id="status">Камера выключена</div>
+<h2>✋ HAND VR</h2>
+<button id="cameraBtn">Включить заднюю камеру</button>
+<button id="surfaceBtn">Найти поверхность</button>
+<button id="resetBtn">Сбросить кубики</button>
+<div id="info">Камера выключена</div>
 </div>
 
-<div id="help">
-  🤏 Соедини большой и указательный пальцы, чтобы взять кубик
-</div>
+<div id="bottom">Покажи руку в камеру и соедини большой и указательный пальцы.</div>
 
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 
 <script type="module">
 import * as THREE from
 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
-const video = document.getElementById('video');
-const status = document.getElementById('status');
-const cursor = document.getElementById('cursor');
-const startBtn = document.getElementById('start');
+const video=document.getElementById('video');
+const info=document.getElementById('info');
+const bottom=document.getElementById('bottom');
 
-let hands;
-let cameraStream;
-let busy = false;
-let handPoint = null;
-let isPinching = false;
-let grabbed = null;
-let grabOffset = new THREE.Vector3();
+let stream=null, hands=null, running=false;
+let surface='Стол';
+let selected=null;
+let pinch=false;
+let lastHand=null;
 
-const scene = new THREE.Scene();
-
-const camera = new THREE.PerspectiveCamera(
-  55,
-  innerWidth / innerHeight,
-  0.1,
-  100
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(
+55,innerWidth/innerHeight,0.1,100
 );
-
-camera.position.set(0,0,9);
+camera.position.set(0,1,9);
 camera.lookAt(0,0,0);
 
-const renderer = new THREE.WebGLRenderer({
-  alpha:true,
-  antialias:true
-});
-
+const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.setSize(innerWidth,innerHeight);
 renderer.setClearColor(0x000000,0);
+document.getElementById('scene').appendChild(renderer.domElement);
 
-document.getElementById('three').appendChild(
-  renderer.domElement
-);
-
-renderer.domElement.style.width='100%';
-renderer.domElement.style.height='100%';
-
-// Освещение
-scene.add(new THREE.AmbientLight(0xffffff,1.5));
-
-const light = new THREE.DirectionalLight(0xffffff,3);
-light.position.set(4,7,8);
+scene.add(new THREE.HemisphereLight(0xffffff,0x555577,2));
+const light=new THREE.DirectionalLight(0xffffff,2);
+light.position.set(3,5,8);
 scene.add(light);
 
-const cubes = [];
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-
-const dragPlane = new THREE.Plane(
-  new THREE.Vector3(0,0,1),
-  0
+const platform=new THREE.Mesh(
+new THREE.BoxGeometry(6.5,.18,1.8),
+new THREE.MeshStandardMaterial({color:0x2589d8,transparent:true,opacity:.65})
 );
+platform.position.set(0,-2.2,0);
+scene.add(platform);
 
-const planePoint = new THREE.Vector3();
+const grid=new THREE.GridHelper(6.5,13,0x66ccff,0x39749b);
+grid.rotation.x=Math.PI/2;
+grid.position.set(0,-2.08,.1);
+scene.add(grid);
 
-function createCube(x,y,color,size=0.8) {
-  const geometry = new THREE.BoxGeometry(size,size,size);
+const cubes=[];
+const colors=[0xff5555,0x42a5ff,0xffd34e];
 
-  const material = new THREE.MeshStandardMaterial({
-    color,
-    roughness:0.25,
-    metalness:0.35,
-    emissive:color,
-    emissiveIntensity:0.12
-  });
+function createCubes(){
+  cubes.forEach(c=>scene.remove(c.mesh));
+  cubes.length=0;
 
-  const cube = new THREE.Mesh(geometry,material);
-
-  cube.position.set(x,y,0);
-  cube.rotation.set(
-    Math.random(),
-    Math.random(),
-    Math.random()
-  );
-
-  const edges = new THREE.EdgesGeometry(geometry);
-  const outline = new THREE.LineSegments(
-    edges,
-    new THREE.LineBasicMaterial({color:0xffffff})
-  );
-
-  cube.add(outline);
-  scene.add(cube);
-  cubes.push(cube);
+  for(let i=0;i<3;i++){
+    const mesh=new THREE.Mesh(
+      new THREE.BoxGeometry(.75,.75,.75),
+      new THREE.MeshStandardMaterial({
+        color:colors[i],roughness:.35,metalness:.08
+      })
+    );
+    mesh.position.set((i-1)*1.25,1.4+i*.4,0);
+    scene.add(mesh);
+    cubes.push({mesh,vy:0,vx:0,vz:0,held:false});
+  }
 }
+createCubes();
 
-createCube(-2,0.7,0x00cfff,0.9);
-createCube(0,0,0x9b4dff,1);
-createCube(2,0.8,0xffa020,0.9);
-createCube(-1.4,-1.5,0x00ff9d,0.8);
-createCube(1.5,-1.4,0xff3f80,0.8);
+const raycaster=new THREE.Raycaster();
+const pointer=new THREE.Vector2();
+const dragPlane=new THREE.Plane(new THREE.Vector3(0,0,1),0);
+const hitPoint=new THREE.Vector3();
 
-// Преобразование координат руки в координаты экрана
-function screenPoint(lm) {
-  const vw=video.videoWidth;
-  const vh=video.videoHeight;
-  const w=innerWidth;
-  const h=innerHeight;
-
-  if (!vw || !vh) return null;
-
-  const scale=Math.max(w/vw,h/vh);
-  const rw=vw*scale;
-  const rh=vh*scale;
-  const ox=(w-rw)/2;
-  const oy=(h-rh)/2;
-
-  return {
-    x:(1-lm.x)*rw+ox,
-    y:lm.y*rh+oy
-  };
-}
-
-function moveHandToWorld(x,y) {
-  pointer.x=(x/innerWidth)*2-1;
-  pointer.y=-(y/innerHeight)*2+1;
-
+function handToWorld(x,y){
+  pointer.set(x*2-1,1-y*2);
   raycaster.setFromCamera(pointer,camera);
-
-  raycaster.ray.intersectPlane(dragPlane,planePoint);
-
-  return planePoint.clone();
+  raycaster.ray.intersectPlane(dragPlane,hitPoint);
+  return hitPoint.clone();
 }
 
-// Результаты распознавания
-function onResults(results) {
-  const list=results.multiHandLandmarks;
+function animate(){
+  requestAnimationFrame(animate);
+  const floor=-1.72;
 
-  if (!list || !list.length) {
-    handPoint=null;
-    isPinching=false;
-    grabbed=null;
-    cursor.style.display='none';
-    status.textContent='Покажи руку камере';
-    return;
+  for(const c of cubes){
+    if(c.held)continue;
+
+    c.vy-=.012;
+    c.mesh.position.y+=c.vy;
+    c.mesh.position.x+=c.vx;
+    c.mesh.rotation.x+=c.vz*.02;
+    c.mesh.rotation.z+=c.vx*.02;
+
+    if(c.mesh.position.y<floor){
+      c.mesh.position.y=floor;
+      c.vy=Math.abs(c.vy)*.55;
+      c.vx*=.92;
+      if(Math.abs(c.vy)<.025)c.vy=0;
+    }
+
+    if(c.mesh.position.x>3 || c.mesh.position.x<-3){
+      c.vx*=-.7;
+      c.mesh.position.x=Math.max(-3,Math.min(3,c.mesh.position.x));
+    }
   }
 
-  const p=list[0];
-
-  const index=p[8];
-  const thumb=p[4];
-
-  const point=screenPoint(index);
-  if (!point) return;
-
-  handPoint=point;
-
-  cursor.style.display='block';
-  cursor.style.left=point.x+'px';
-  cursor.style.top=point.y+'px';
-
-  const distance=Math.hypot(
-    index.x-thumb.x,
-    index.y-thumb.y
-  );
-
-  isPinching=distance<0.055;
-
-  if (isPinching) {
-    cursor.style.borderColor='#ffb52e';
-
-    if (!grabbed) {
-      pointer.x=(point.x/innerWidth)*2-1;
-      pointer.y=-(point.y/innerHeight)*2+1;
-
-      raycaster.setFromCamera(pointer,camera);
-
-      const hits=raycaster.intersectObjects(cubes,false);
-
-      if (hits.length) {
-        grabbed=hits[0].object;
-
-        const world=moveHandToWorld(point.x,point.y);
-        grabOffset.copy(grabbed.position).sub(world);
-
-        status.textContent='🎯 Кубик захвачен!';
+  // Простые столкновения кубиков
+  for(let i=0;i<cubes.length;i++){
+    for(let j=i+1;j<cubes.length;j++){
+      const a=cubes[i],b=cubes[j];
+      if(a.held||b.held)continue;
+      const dx=b.mesh.position.x-a.mesh.position.x;
+      const dy=b.mesh.position.y-a.mesh.position.y;
+      if(Math.abs(dx)<.72&&Math.abs(dy)<.72){
+        a.vx-=dx*.012;b.vx+=dx*.012;
+        if(Math.abs(dy)>.2){
+          a.vy-=dy*.006;b.vy+=dy*.006;
+        }
       }
     }
-
-    if (grabbed) {
-      const world=moveHandToWorld(point.x,point.y);
-      grabbed.position.copy(world.add(grabOffset));
-      grabbed.position.z=0;
-
-      grabbed.rotation.y+=0.025;
-      grabbed.rotation.x+=0.015;
-    }
-  } else {
-    cursor.style.borderColor='#00ffae';
-
-    if (grabbed) {
-      status.textContent='Кубик отпущен!';
-    } else {
-      status.textContent='Рука обнаружена';
-    }
-
-    grabbed=null;
   }
-}
-
-// Анимация 3D
-function animate() {
-  requestAnimationFrame(animate);
-
-  cubes.forEach(cube=>{
-    if (cube!==grabbed) {
-      cube.rotation.x+=0.002;
-      cube.rotation.y+=0.003;
-    }
-  });
 
   renderer.render(scene,camera);
 }
-
 animate();
 
-window.addEventListener('resize',()=>{
-  camera.aspect=innerWidth/innerHeight;
-  camera.updateProjectionMatrix();
+async function startCamera(){
+  try{
+    if(stream)stream.getTracks().forEach(t=>t.stop());
 
-  renderer.setSize(innerWidth,innerHeight);
-});
-
-// Включение камеры
-startBtn.addEventListener('click',async()=>{
-  try {
-    startBtn.disabled=true;
-    status.textContent='Запрашиваем доступ к камере...';
-
-    cameraStream=await navigator.mediaDevices.getUserMedia({
+    stream=await navigator.mediaDevices.getUserMedia({
       audio:false,
       video:{
-        facingMode:'user',
+        facingMode:{ideal:'environment'},
         width:{ideal:1280},
         height:{ideal:720}
       }
     });
 
-    video.srcObject=cameraStream;
+    video.srcObject=stream;
     await video.play();
 
-    if (!window.Hands) {
-      throw new Error('MediaPipe не загрузился. Проверь интернет.');
-    }
+    info.textContent='Задняя камера включена. Загружаю распознавание руки…';
 
     hands=new window.Hands({
       locateFile:file=>
-        `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+      `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
     });
 
     hands.setOptions({
       maxNumHands:1,
       modelComplexity:1,
-      minDetectionConfidence:0.65,
-      minTrackingConfidence:0.6
+      minDetectionConfidence:.65,
+      minTrackingConfidence:.6
     });
 
-    hands.onResults(onResults);
+    hands.onResults(onHands);
+    running=true;
+    detectLoop();
 
-    status.textContent='Камера работает! Покажи руку';
-
-    async function detect() {
-      if (!cameraStream) return;
-
-      if (video.readyState>=2 && !busy) {
-        busy=true;
-        try {
-          await hands.send({image:video});
-        } catch(e) {
-          console.error(e);
-        }
-        busy=false;
-      }
-
-      requestAnimationFrame(detect);
-    }
-
-    detect();
-    startBtn.textContent='КАМЕРА ВКЛЮЧЕНА';
-
-  } catch(e) {
-    console.error(e);
-    status.textContent='Ошибка: '+e.message;
-    startBtn.disabled=false;
+  }catch(e){
+    info.textContent='Ошибка камеры: '+e.message+
+    '. Разреши доступ к камере в Chrome.';
   }
-});
+}
 
+let detecting=false;
+async function detectLoop(){
+  if(!running)return;
+  if(video.readyState>=2&&!detecting){
+    detecting=true;
+    try{await hands.send({image:video});}
+    catch(e){}
+    detecting=false;
+  }
+  requestAnimationFrame(detectLoop);
+}
+
+function onHands(results){
+  if(!results.multiHandLandmarks||
+     !results.multiHandLandmarks.length){
+    info.textContent='Рука не найдена — покажи ладонь камере.';
+    if(selected){selected.held=false;selected=null;}
+    pinch=false;
+    return;
+  }
+
+  const lm=results.multiHandLandmarks[0];
+  const thumb=lm[4];
+  const index=lm[8];
+  const wrist=lm[0];
+  const middle=lm[9];
+
+  const distance=Math.hypot(
+    thumb.x-index.x,thumb.y-index.y
+  );
+  const isPinch=distance<.055;
+  const handWidth=Math.hypot(
+    lm[5].x-lm[17].x,lm[5].y-lm[17].y
+  );
+
+  // Только приблизительная оценка по видимому размеру ладони.
+  const estimated=handWidth>0?
+    Math.round(10/handWidth):null;
+
+  info.textContent=
+    'Рука найдена · '+(isPinch?'Щипок активен':'Покажи щипок')+
+    ' · расстояние ориентировочно: '+estimated+' усл. ед.';
+
+  const p=handToWorld(index.x,index.y);
+
+  if(isPinch&&!pinch){
+    let nearest=null,best=1.2;
+    for(const c of cubes){
+      const d=c.mesh.position.distanceTo(p);
+      if(d<best){best=d;nearest=c;}
+    }
+    if(nearest){
+      selected=nearest;
+      selected.held=true;
+    }
+  }
+
+  if(isPinch&&selected){
+    selected.mesh.position.x=p.x;
+    selected.mesh.position.y=p.y;
+    selected.mesh.position.z=0;
+    selected.vx=0;
+    selected.vy=0;
+  }
+
+  if(!isPinch&&pinch&&selected){
+    selected.held=false;
+    selected.vy=.12;
+    selected=null;
+  }
+
+  pinch=isPinch;
+  lastHand=p;
+}
+
+document.getElementById('cameraBtn').onclick=startCamera;
+
+document.getElementById('surfaceBtn').onclick=()=>{
+  surface=surface==='Стол'?'Пол':'Стол';
+  platform.position.y=surface==='Стол'?-2.2:-2.8;
+  grid.position.y=platform.position.y+.12;
+  info.textContent='Выбрана виртуальная поверхность: '+surface;
+  bottom.textContent='Поверхность: '+surface+
+  '. Кубики можно перемещать рукой.';
+};
+
+document.getElementById('resetBtn').onclick=()=>{
+  if(selected)selected.held=false;
+  selected=null;
+  createCubes();
+  bottom.textContent='Кубики сброшены!';
+};
+
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
 </script>
 </body>
 </html>
