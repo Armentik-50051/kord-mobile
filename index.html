@@ -3,198 +3,419 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hand VR</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HAND VR - 3D Reality</title>
+
 <style>
-  body {
-    margin: 0;
-    overflow: hidden;
-    background: #080b16;
-    font-family: Arial;
-    color: white;
-  }
+* { box-sizing:border-box; }
 
-  video {
-    display: none;
-  }
+body {
+  margin:0;
+  overflow:hidden;
+  background:#080b13;
+  font-family:Arial,sans-serif;
+  color:white;
+}
 
-  canvas {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-  }
+#video {
+  position:fixed;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  transform:scaleX(-1);
+}
 
-  #status {
-    position: fixed;
-    top: 20px;
-    left: 20px;
-    z-index: 2;
-    background: #171d30;
-    padding: 14px 20px;
-    border-radius: 12px;
-  }
+#three {
+  position:fixed;
+  inset:0;
+  z-index:2;
+}
+
+#panel {
+  position:fixed;
+  z-index:5;
+  top:15px;
+  left:15px;
+  padding:16px;
+  background:rgba(10,15,30,.85);
+  border:1px solid #35415c;
+  border-radius:16px;
+  backdrop-filter:blur(12px);
+  max-width:calc(100% - 30px);
+}
+
+h2 {
+  margin:0 0 8px;
+  font-size:19px;
+}
+
+p {
+  font-size:13px;
+  color:#bdc9dc;
+  margin:6px 0;
+}
+
+button {
+  border:0;
+  background:#287cff;
+  color:white;
+  font-weight:bold;
+  border-radius:10px;
+  padding:12px 18px;
+  margin-top:10px;
+  cursor:pointer;
+}
+
+#status {
+  color:#55ffc4;
+  margin-top:10px;
+  font-size:13px;
+}
+
+#cursor {
+  position:fixed;
+  z-index:4;
+  width:24px;
+  height:24px;
+  border:3px solid #00ffae;
+  border-radius:50%;
+  pointer-events:none;
+  display:none;
+  transform:translate(-50%,-50%);
+}
+
+#help {
+  position:fixed;
+  z-index:5;
+  bottom:15px;
+  left:50%;
+  transform:translateX(-50%);
+  background:rgba(10,15,30,.8);
+  padding:12px 18px;
+  border-radius:12px;
+  font-size:12px;
+  text-align:center;
+  width:max-content;
+  max-width:90%;
+}
 </style>
 </head>
+
 <body>
 
-<div id="status">⌛ Загружаем камеру...</div>
-<video id="video" autoplay playsinline></video>
-<canvas id="screen"></canvas>
+<video id="video" autoplay muted playsinline></video>
+<div id="three"></div>
+<div id="cursor"></div>
+
+<div id="panel">
+  <h2>✋ HAND VR 3D</h2>
+  <p>Настоящие 3D-объекты и управление рукой</p>
+  <button id="start">ВКЛЮЧИТЬ КАМЕРУ</button>
+  <div id="status">Камера выключена</div>
+</div>
+
+<div id="help">
+  🤏 Соедини большой и указательный пальцы, чтобы взять кубик
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 
-<script>
-const video = document.getElementById("video");
-const canvas = document.getElementById("screen");
-const ctx = canvas.getContext("2d");
-const status = document.getElementById("status");
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
-let cubes = [
-  {x: 200, y: 250, size: 65, color: "#00e5ff"},
-  {x: 450, y: 350, size: 65, color: "#a855f7"},
-  {x: 700, y: 220, size: 65, color: "#ffb020"}
-];
+const video = document.getElementById('video');
+const status = document.getElementById('status');
+const cursor = document.getElementById('cursor');
+const startBtn = document.getElementById('start');
 
-let hand = null;
+let hands;
+let cameraStream;
+let busy = false;
+let handPoint = null;
+let isPinching = false;
 let grabbed = null;
+let grabOffset = new THREE.Vector3();
 
-function resize() {
-  canvas.width = innerWidth;
-  canvas.height = innerHeight;
-}
-resize();
-window.addEventListener("resize", resize);
+const scene = new THREE.Scene();
 
-function drawCube(c) {
-  const s = c.size;
-  const d = s * 0.35;
+const camera = new THREE.PerspectiveCamera(
+  55,
+  innerWidth / innerHeight,
+  0.1,
+  100
+);
 
-  ctx.fillStyle = c.color;
-  ctx.strokeStyle = "white";
-  ctx.lineWidth = 2;
+camera.position.set(0,0,9);
+camera.lookAt(0,0,0);
 
-  ctx.beginPath();
-  ctx.moveTo(c.x, c.y);
-  ctx.lineTo(c.x+d, c.y-d);
-  ctx.lineTo(c.x+s+d, c.y-d);
-  ctx.lineTo(c.x+s, c.y);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = c.color;
-  ctx.fillRect(c.x, c.y, s, s);
-  ctx.strokeRect(c.x, c.y, s, s);
-
-  ctx.beginPath();
-  ctx.moveTo(c.x+s, c.y);
-  ctx.lineTo(c.x+s+d, c.y-d);
-  ctx.lineTo(c.x+s+d, c.y+s-d);
-  ctx.lineTo(c.x+s, c.y+s);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-}
-
-function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  // Фон
-  ctx.fillStyle = "#080b16";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  cubes.forEach(drawCube);
-
-  if (hand) {
-    ctx.beginPath();
-    ctx.arc(hand.x, hand.y, 12, 0, Math.PI*2);
-    ctx.fillStyle = "#00ffae";
-    ctx.fill();
-
-    ctx.strokeStyle = "#00ffae";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(hand.x, hand.y, 25, 0, Math.PI*2);
-    ctx.stroke();
-  }
-
-  requestAnimationFrame(draw);
-}
-draw();
-
-const hands = new Hands({
-  locateFile: file =>
-    `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+const renderer = new THREE.WebGLRenderer({
+  alpha:true,
+  antialias:true
 });
 
-hands.setOptions({
-  maxNumHands: 1,
-  modelComplexity: 1,
-  minDetectionConfidence: 0.65,
-  minTrackingConfidence: 0.65
-});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.setClearColor(0x000000,0);
 
-hands.onResults(results => {
-  if (!results.multiHandLandmarks?.length) {
-    hand = null;
-    grabbed = null;
-    status.textContent = "✋ Покажи руку камере";
+document.getElementById('three').appendChild(
+  renderer.domElement
+);
+
+renderer.domElement.style.width='100%';
+renderer.domElement.style.height='100%';
+
+// Освещение
+scene.add(new THREE.AmbientLight(0xffffff,1.5));
+
+const light = new THREE.DirectionalLight(0xffffff,3);
+light.position.set(4,7,8);
+scene.add(light);
+
+const cubes = [];
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
+const dragPlane = new THREE.Plane(
+  new THREE.Vector3(0,0,1),
+  0
+);
+
+const planePoint = new THREE.Vector3();
+
+function createCube(x,y,color,size=0.8) {
+  const geometry = new THREE.BoxGeometry(size,size,size);
+
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    roughness:0.25,
+    metalness:0.35,
+    emissive:color,
+    emissiveIntensity:0.12
+  });
+
+  const cube = new THREE.Mesh(geometry,material);
+
+  cube.position.set(x,y,0);
+  cube.rotation.set(
+    Math.random(),
+    Math.random(),
+    Math.random()
+  );
+
+  const edges = new THREE.EdgesGeometry(geometry);
+  const outline = new THREE.LineSegments(
+    edges,
+    new THREE.LineBasicMaterial({color:0xffffff})
+  );
+
+  cube.add(outline);
+  scene.add(cube);
+  cubes.push(cube);
+}
+
+createCube(-2,0.7,0x00cfff,0.9);
+createCube(0,0,0x9b4dff,1);
+createCube(2,0.8,0xffa020,0.9);
+createCube(-1.4,-1.5,0x00ff9d,0.8);
+createCube(1.5,-1.4,0xff3f80,0.8);
+
+// Преобразование координат руки в координаты экрана
+function screenPoint(lm) {
+  const vw=video.videoWidth;
+  const vh=video.videoHeight;
+  const w=innerWidth;
+  const h=innerHeight;
+
+  if (!vw || !vh) return null;
+
+  const scale=Math.max(w/vw,h/vh);
+  const rw=vw*scale;
+  const rh=vh*scale;
+  const ox=(w-rw)/2;
+  const oy=(h-rh)/2;
+
+  return {
+    x:(1-lm.x)*rw+ox,
+    y:lm.y*rh+oy
+  };
+}
+
+function moveHandToWorld(x,y) {
+  pointer.x=(x/innerWidth)*2-1;
+  pointer.y=-(y/innerHeight)*2+1;
+
+  raycaster.setFromCamera(pointer,camera);
+
+  raycaster.ray.intersectPlane(dragPlane,planePoint);
+
+  return planePoint.clone();
+}
+
+// Результаты распознавания
+function onResults(results) {
+  const list=results.multiHandLandmarks;
+
+  if (!list || !list.length) {
+    handPoint=null;
+    isPinching=false;
+    grabbed=null;
+    cursor.style.display='none';
+    status.textContent='Покажи руку камере';
     return;
   }
 
-  const p = results.multiHandLandmarks[0];
+  const p=list[0];
 
-  const x = (1-p[8].x) * canvas.width;
-  const y = p[8].y * canvas.height;
+  const index=p[8];
+  const thumb=p[4];
 
-  const thumbX = (1-p[4].x) * canvas.width;
-  const thumbY = p[4].y * canvas.height;
+  const point=screenPoint(index);
+  if (!point) return;
 
-  const pinch = Math.hypot(x-thumbX, y-thumbY) < 45;
+  handPoint=point;
 
-  hand = {x, y};
+  cursor.style.display='block';
+  cursor.style.left=point.x+'px';
+  cursor.style.top=point.y+'px';
 
-  if (pinch) {
+  const distance=Math.hypot(
+    index.x-thumb.x,
+    index.y-thumb.y
+  );
+
+  isPinching=distance<0.055;
+
+  if (isPinching) {
+    cursor.style.borderColor='#ffb52e';
+
     if (!grabbed) {
-      grabbed = cubes.find(c =>
-        x >= c.x-15 && x <= c.x+c.size+15 &&
-        y >= c.y-15 && y <= c.y+c.size+15
-      );
+      pointer.x=(point.x/innerWidth)*2-1;
+      pointer.y=-(point.y/innerHeight)*2+1;
+
+      raycaster.setFromCamera(pointer,camera);
+
+      const hits=raycaster.intersectObjects(cubes,false);
+
+      if (hits.length) {
+        grabbed=hits[0].object;
+
+        const world=moveHandToWorld(point.x,point.y);
+        grabOffset.copy(grabbed.position).sub(world);
+
+        status.textContent='🎯 Кубик захвачен!';
+      }
     }
 
     if (grabbed) {
-      grabbed.x = x-grabbed.size/2;
-      grabbed.y = y-grabbed.size/2;
+      const world=moveHandToWorld(point.x,point.y);
+      grabbed.position.copy(world.add(grabOffset));
+      grabbed.position.z=0;
+
+      grabbed.rotation.y+=0.025;
+      grabbed.rotation.x+=0.015;
     }
   } else {
-    grabbed = null;
-  }
+    cursor.style.borderColor='#00ffae';
 
-  status.textContent = grabbed
-    ? "🤏 Кубик захвачен!"
-    : "✋ Рука обнаружена";
-});
+    if (grabbed) {
+      status.textContent='Кубик отпущен!';
+    } else {
+      status.textContent='Рука обнаружена';
+    }
 
-async function start() {
-  try {
-    const camera = new Camera(video, {
-      onFrame: async () => {
-        await hands.send({image: video});
-      },
-      width: 640,
-      height: 480
-    });
-
-    await camera.start();
-    status.textContent = "✋ Покажи руку камере!";
-  } catch (e) {
-    status.textContent = "Не удалось включить камеру";
+    grabbed=null;
   }
 }
 
-start();
+// Анимация 3D
+function animate() {
+  requestAnimationFrame(animate);
+
+  cubes.forEach(cube=>{
+    if (cube!==grabbed) {
+      cube.rotation.x+=0.002;
+      cube.rotation.y+=0.003;
+    }
+  });
+
+  renderer.render(scene,camera);
+}
+
+animate();
+
+window.addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+
+  renderer.setSize(innerWidth,innerHeight);
+});
+
+// Включение камеры
+startBtn.addEventListener('click',async()=>{
+  try {
+    startBtn.disabled=true;
+    status.textContent='Запрашиваем доступ к камере...';
+
+    cameraStream=await navigator.mediaDevices.getUserMedia({
+      audio:false,
+      video:{
+        facingMode:'user',
+        width:{ideal:1280},
+        height:{ideal:720}
+      }
+    });
+
+    video.srcObject=cameraStream;
+    await video.play();
+
+    if (!window.Hands) {
+      throw new Error('MediaPipe не загрузился. Проверь интернет.');
+    }
+
+    hands=new window.Hands({
+      locateFile:file=>
+        `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands:1,
+      modelComplexity:1,
+      minDetectionConfidence:0.65,
+      minTrackingConfidence:0.6
+    });
+
+    hands.onResults(onResults);
+
+    status.textContent='Камера работает! Покажи руку';
+
+    async function detect() {
+      if (!cameraStream) return;
+
+      if (video.readyState>=2 && !busy) {
+        busy=true;
+        try {
+          await hands.send({image:video});
+        } catch(e) {
+          console.error(e);
+        }
+        busy=false;
+      }
+
+      requestAnimationFrame(detect);
+    }
+
+    detect();
+    startBtn.textContent='КАМЕРА ВКЛЮЧЕНА';
+
+  } catch(e) {
+    console.error(e);
+    status.textContent='Ошибка: '+e.message;
+    startBtn.disabled=false;
+  }
+});
+
 </script>
 </body>
 </html>
